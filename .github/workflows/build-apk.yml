@@ -1,13 +1,13 @@
 name: Build Murim APK
 on:
   push:
-    paths: ['murim-android-*.zip', '.github/workflows/build-apk.yml']
+    paths: ['murim-android-*.zip', 'murim-github-upload.zip', '.github/workflows/build-apk.yml']
   workflow_dispatch:
 permissions:
   contents: read
 jobs:
   build:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
       - name: Check out
         uses: actions/checkout@v4
@@ -16,9 +16,25 @@ jobs:
         run: |
           shopt -s nullglob
           zips=(murim-android-*.zip)
-          if (( ${#zips[@]} != 1 )); then echo 'Keep exactly one murim-android-*.zip in the repo root.'; exit 1; fi
-          unzip -q "${zips[0]}" -d project
-          test -f project/settings.gradle && test -f project/app/build.gradle
+          if (( ${#zips[@]} > 1 )); then
+            echo 'Keep only the latest murim-android-*.zip in the repo root.'; exit 1
+          elif (( ${#zips[@]} == 1 )); then
+            project_zip="${zips[0]}"
+          elif [[ -f murim-github-upload.zip ]]; then
+            entries="$(unzip -Z1 murim-github-upload.zip)"
+            mapfile -t nested < <(grep -E '^murim-android-[0-9]+(\.[0-9]+)+\.zip$' <<< "$entries")
+            if (( ${#nested[@]} != 1 )); then
+              echo 'Expected exactly one project ZIP inside murim-github-upload.zip.'; exit 1
+            fi
+            project_zip="$RUNNER_TEMP/${nested[0]}"
+            unzip -p murim-github-upload.zip "${nested[0]}" > "$project_zip"
+          else
+            echo 'Upload murim-android-*.zip or murim-github-upload.zip to the repo root.'; exit 1
+          fi
+          unzip -q "$project_zip" -d project
+          if [[ ! -f project/settings.gradle || ! -f project/app/build.gradle ]]; then
+            echo 'The project ZIP must contain settings.gradle and app/build.gradle at its root.'; exit 1
+          fi
       - name: Set up Java 17
         uses: actions/setup-java@v4
         with:
@@ -28,8 +44,15 @@ jobs:
         uses: gradle/actions/setup-gradle@v3
         with:
           gradle-version: '8.7'
-      - name: Install Android SDK packages
-        run: sdkmanager 'platforms;android-34' 'build-tools;34.0.0'
+      - name: Check preinstalled Android SDK 34
+        shell: bash
+        run: |
+          sdk="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
+          if [[ -z "$sdk" || ! -f "$sdk/platforms/android-34/android.jar" || ! -x "$sdk/build-tools/34.0.0/apksigner" ]]; then
+            echo 'The runner is missing Android platform 34 or build-tools 34.0.0.'
+            exit 1
+          fi
+          echo "ANDROID_HOME=$sdk" >> "$GITHUB_ENV"
       - name: Restore permanent signing key
         env:
           KEYSTORE_B64: ${{ secrets.MURIM_KEYSTORE_BASE64 }}
