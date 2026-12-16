@@ -53,25 +53,10 @@ jobs:
             exit 1
           fi
           echo "ANDROID_HOME=$sdk" >> "$GITHUB_ENV"
-      - name: Restore permanent signing key
-        env:
-          KEYSTORE_B64: ${{ secrets.MURIM_KEYSTORE_BASE64 }}
-        run: |
-          if [[ -z "$KEYSTORE_B64" ]]; then echo 'Set MURIM_KEYSTORE_BASE64 under Actions Secrets (see README).'; exit 1; fi
-          umask 077
-          printf '%s' "$KEYSTORE_B64" | base64 --decode > "$RUNNER_TEMP/murim-signing-key"
       - name: Build release APK
         env:
-          MURIM_KEYSTORE: ${{ runner.temp }}/murim-signing-key
-          MURIM_KEYSTORE_PASSWORD: ${{ secrets.MURIM_KEYSTORE_PASSWORD }}
-          MURIM_KEY_PASSWORD: ${{ secrets.MURIM_KEY_PASSWORD }}
-          MURIM_KEY_ALIAS: ${{ vars.MURIM_KEY_ALIAS }}
-          MURIM_KEYSTORE_TYPE: ${{ vars.MURIM_KEYSTORE_TYPE }}
           MURIM_VERSION_CODE_BASE: ${{ vars.MURIM_VERSION_CODE_BASE }}
         run: gradle --no-daemon -p project :app:assembleRelease --stacktrace
-      - name: Remove temporary signing key
-        if: always()
-        run: rm -f "$RUNNER_TEMP/murim-signing-key"
       - name: Verify APK signature
         env:
           EXPECTED_SHA256: ${{ vars.MURIM_SIGNER_SHA256 }}
